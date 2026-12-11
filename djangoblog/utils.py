@@ -5,11 +5,12 @@
 import logging
 import os
 import random
+import re
 import string
 import uuid
 import hashlib
 import hmac
-
+import html as html_module
 import bleach
 import markdown
 import requests
@@ -101,8 +102,40 @@ def get_current_site():
 
 
 class CommonMarkdown:
+    # 匹配 ```mermaid 代码块，源码单独提取，避免被 codehilite 分词污染
+    _MERMAID_RE = re.compile(r"```mermaid\s*\n([\s\S]*?)```", re.MULTILINE)
+    _MERMAID_PLACEHOLDER = "@@MERMAID_{0}@@"
+    @staticmethod
+    def _extract_mermaid(value):
+        """把 mermaid 代码块替换为占位符，返回 (文本, 源码列表)"""
+        blocks = []
+
+        def _repl(match):
+            blocks.append(match.group(1).strip("\n"))
+            return CommonMarkdown._MERMAID_PLACEHOLDER.format(len(blocks) - 1)
+
+        return CommonMarkdown._MERMAID_RE.sub(_repl, value), blocks
+    @staticmethod
+    def _restore_mermaid(body, blocks):
+        """把占位符还原为 mermaid 容器 HTML，源码做 HTML 转义"""
+        for index, source in enumerate(blocks):
+            placeholder = CommonMarkdown._MERMAID_PLACEHOLDER.format(index)
+            container = '<div class="mermaid">{0}</div>'.format(
+                html_module.escape(source)
+            )
+            # markdown 会把占位符包进 <p>，连外层 <p> 一起替换
+            body = re.sub(
+                r"<p>\s*{0}\s*</p>".format(re.escape(placeholder)),
+                container,
+                body,
+            )
+            body = body.replace(placeholder, container)
+        return body
+
+
     @staticmethod
     def _convert_markdown(value):
+        value, mermaid_blocks = CommonMarkdown._extract_mermaid(value)
         md = markdown.Markdown(
             extensions=[
                 'extra',
@@ -113,7 +146,9 @@ class CommonMarkdown:
         )
         body = md.convert(value)
         toc = md.toc
+        body = CommonMarkdown._restore_mermaid(body, mermaid_blocks)
         return body, toc
+
 
     @staticmethod
     def get_markdown_with_toc(value):
