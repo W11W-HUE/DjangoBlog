@@ -11,9 +11,12 @@
      * 避免 $PATH、$(cmd) 等 Shell 变量触发误判
      * @returns {boolean} 是否包含数学公式
      */
+    function getArticleEl() {
+        return document.querySelector('.article.prose, .entry-content, #content');
+    }
     function hasMathFormulas() {
         // 只检查文章正文，范围外不做处理
-        var article = document.querySelector('.article.prose, .entry-content, #content');
+        var article = getArticleEl();
         if (!article) return false;
 
         // 浅复制后移除 pre/code，避免代码片段干扰
@@ -36,7 +39,7 @@
             tex: {
                 // 行内公式和块级公式分隔符
                 inlineMath: [['$', '$']],
-                displayMath: [['$$', '$$']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']],
                 // 处理转义字符和LaTeX环境
                 processEscapes: true,
                 processEnvironments: true,
@@ -57,7 +60,7 @@
                     MathJax.startup.defaultReady();
                     
                     // 处理特定区域的数学公式
-                    const contentEl = document.getElementById('content');
+                    const contentEl = getArticleEl();
                     const commentsEl = document.getElementById('comments');
                     
                     const promises = [];
