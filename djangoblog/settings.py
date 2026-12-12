@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'blog',
     'accounts',
     'comments',
+    'collection',
     'oauth',
     'servermanager',
     'compressor',
