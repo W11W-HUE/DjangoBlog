@@ -16,6 +16,7 @@ from django.views.generic.list import ListView
 from haystack.views import SearchView
 
 from blog.models import Article, Category, LinkShowType, Links, Tag
+from collection.models import Favorite
 from comments.forms import CommentForm
 from djangoblog.plugin_manage import hooks
 from djangoblog.plugin_manage.hook_constants import ARTICLE_CONTENT_HOOK_NAME
@@ -144,7 +145,12 @@ class ArticleDetailView(DetailView):
 
         context = super(ArticleDetailView, self).get_context_data(**kwargs)
         article = self.object
-        
+        is_favorited = False
+        if self.request.user.is_authenticated:
+            is_favorited = Favorite.objects.filter(
+                user=self.request.user, article=article).exists()
+        context['is_favorited'] = is_favorited
+
         # 添加基础SEO数据
         blog_setting = get_blog_setting()
         from django.utils.html import strip_tags

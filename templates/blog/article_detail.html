@@ -58,6 +58,25 @@
                                     {{ article.comment_set.count }}
                                 </span>
                             {% endif %}
+                            {% if user.is_authenticated %}
+                                <button id="favorite-btn"
+                                        data-url="{% url 'collection:toggle_favorite' article.pk %}"
+                                        class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs transition-colors {% if is_favorited %}text-red-500{% else %}text-muted-foreground hover:text-red-500{% endif %}">
+                                    <svg class="size-3" fill="{% if is_favorited %}currentColor{% else %}none{% endif %}" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
+                                    </svg>
+                                    <span id="favorite-label">{% if is_favorited %}已收藏{% else %}收藏{% endif %}</span>
+                                </button>
+                            {% else %}
+                                <a href="{% url 'account:login' %}?next={{ request.get_full_path }}"
+                                   class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs text-muted-foreground hover:text-red-500">
+                                    <svg class="size-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
+                                    </svg>
+                                    <span>收藏</span>
+                                </a>
+                            {% endif %}
+
                         </div>
 
                         <div class="mb-6 h-px bg-border/60"></div>
@@ -139,6 +158,27 @@
 
                 {# Article bottom plugins #}
                 {% render_plugin_widgets 'article_bottom' article=article %}
+                {# My Note #}
+                {% if user.is_authenticated %}
+                <div class="mt-8 rounded-xl border border-border bg-card">
+                    <div class="flex items-center gap-2 border-b border-border/60 bg-muted/30 px-5 py-3">
+                        <h3 class="m-0 text-sm font-semibold">我的笔记</h3>
+                    </div>
+                    <form method="post" action="{% url 'collection:note_save' %}" hx-boost="false"
+                          class="flex flex-col gap-2 px-5 py-4">
+                        {% csrf_token %}
+                        <input type="hidden" name="article_id" value="{{ article.pk }}">
+                        <textarea name="content" rows="3" placeholder="记一下这篇文章的要点..."
+                                  class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"></textarea>
+                        <div class="flex justify-end">
+                            <button type="submit"
+                                    class="rounded-md bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+                                保存笔记
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                {% endif %}
 
                 {# Comments Section #}
                 {% if article.comment_status == "o" and OPEN_SITE_COMMENT %}
@@ -195,5 +235,47 @@
             </details>
         </div>
     </div>
+                <script>
+                (function () {
+                    var btn = document.getElementById('favorite-btn');
+                    if (!btn) return;
+                    function getCookie(name) {
+                        var v = document.cookie.match('(^|;)\\s*' + name + '=([^;]+)');
+                        return v ? decodeURIComponent(v.pop()) : '';
+                    }
+                    btn.addEventListener('click', function () {
+                        var token = getCookie('csrftoken');
+                        var form = new FormData();
+                        form.append('csrfmiddlewaretoken', token);
+                        fetch(btn.dataset.url, {
+                            method: 'POST',
+                            headers: {'X-CSRFToken': token},
+                            body: form
+                        }).then(function (r) {
+                            if (r.status === 401) {
+                                window.location.href = '/login/?next=' + encodeURIComponent(location.pathname);
+                                return null;
+                            }
+                            return r.json();
+                        }).then(function (data) {
+                            if (!data) return;
+                            var label = document.getElementById('favorite-label');
+                            var svg = btn.querySelector('svg');
+                            if (data.favorited) {
+                                btn.classList.add('text-red-500');
+                                btn.classList.remove('text-muted-foreground');
+                                label.textContent = '已收藏';
+                                svg.setAttribute('fill', 'currentColor');
+                            } else {
+                                btn.classList.remove('text-red-500');
+                                btn.classList.add('text-muted-foreground');
+                                label.textContent = '收藏';
+                                svg.setAttribute('fill', 'none');
+                            }
+                        });
+                    });
+                })();
+                </script>
+
 {% endblock %}
 
