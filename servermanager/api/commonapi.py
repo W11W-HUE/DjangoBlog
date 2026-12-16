@@ -1,15 +1,10 @@
 import logging
 import os
 
-import openai
-
 from servermanager.models import commands
+from servermanager.api.llmclient import LLMClient, LLMError
 
 logger = logging.getLogger(__name__)
-
-openai.api_key = os.environ.get('OPENAI_API_KEY')
-if os.environ.get('HTTP_PROXY'):
-    openai.proxy = os.environ.get('HTTP_PROXY')
 
 
 class ChatGPT:
@@ -17,13 +12,9 @@ class ChatGPT:
     @staticmethod
     def chat(prompt):
         try:
-            completion = openai.ChatCompletion.create(model="gpt-3.5-turbo",
-                                                      messages=[{"role": "user", "content": prompt}])
-            return completion.choices[0].message.content
-        except Exception as e:
-            logger.error(e)
+            return LLMClient().chat(prompt)
+        except LLMError:
             return "服务器出错了"
-
 
 class CommandHandler:
     def __init__(self):

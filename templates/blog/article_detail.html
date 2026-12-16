@@ -2,6 +2,7 @@
 {% load blog_tags %}
 {% load cache %}
 {% load i18n %}
+{% load reader_tags %}
 
 {% block header %}
     <!-- 基础SEO标签（由视图层提供） -->
@@ -276,6 +277,176 @@
                     });
                 })();
                 </script>
+
+                {% reader_available as reader_on %}
+                {% if user.is_authenticated and reader_on %}
+                <div style="position:fixed;right:2rem;bottom:6rem;z-index:1040;display:flex;flex-direction:column;align-items:flex-end;gap:0.75rem;">
+                    <div id="reader-panel" style="display:none;width:22rem;max-width:calc(100vw - 3rem);border:1px solid #e5e7eb;border-radius:0.75rem;background:#ffffff;box-shadow:0 10px 30px rgba(0,0,0,0.15);overflow:hidden;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;padding:0.6rem 1rem;border-bottom:1px solid #eeeeee;">
+                            <span style="font-size:0.875rem;font-weight:600;">AI 阅读助手</span>
+                            <button type="button" id="reader-close" style="border:0;background:transparent;font-size:1.15rem;line-height:1;cursor:pointer;color:#6b7280;">×</button>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:0.5rem;padding:1rem;">
+                            <div id="reader-selection" style="max-height:6rem;overflow:auto;border-radius:0.5rem;background:#f3f4f6;padding:0.5rem 0.75rem;font-size:0.75rem;color:#6b7280;">未选中文字</div>
+                            <textarea id="reader-question" rows="2" placeholder="就选中的片段提问，或直接点「生成摘要」" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:0.5rem;padding:0.5rem 0.75rem;font-size:0.875rem;font-family:inherit;"></textarea>
+                            <div style="display:flex;gap:0.5rem;">
+                                <button type="button" id="reader-ask" style="flex:1;border:0;border-radius:0.375rem;background:#7c3aed;color:#ffffff;padding:0.4rem 0.75rem;font-size:0.75rem;font-weight:500;cursor:pointer;">提问</button>
+                                <button type="button" id="reader-summary" style="flex:1;border:1px solid #e5e7eb;border-radius:0.375rem;background:#ffffff;padding:0.4rem 0.75rem;font-size:0.75rem;cursor:pointer;">生成摘要</button>
+                            </div>
+                            <div id="reader-tip" style="display:none;font-size:0.75rem;color:#ef4444;"></div>
+                            <div id="reader-output" style="display:none;max-height:16rem;overflow:auto;white-space:pre-wrap;border:1px solid #e5e7eb;border-radius:0.5rem;padding:0.5rem 0.75rem;font-size:0.875rem;line-height:1.7;"></div>
+                        </div>
+                    </div>
+                    <button type="button" id="reader-toggle" title="AI 阅读助手" style="width:3rem;height:3rem;border:0;border-radius:9999px;background:#7c3aed;color:#ffffff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(124,58,237,0.45);cursor:pointer;">
+                        <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-4 4v-4z"/>
+                        </svg>
+                    </button>
+                </div>
+                <script>
+                (function () {
+                    var panel = document.getElementById('reader-panel');
+                    var selBox = document.getElementById('reader-selection');
+                    var questionBox = document.getElementById('reader-question');
+                    var output = document.getElementById('reader-output');
+                    var tip = document.getElementById('reader-tip');
+                    var askUrl = '{% url "reader:ask" %}';
+                    var articleId = '{{ article.pk }}';
+                    var busy = false;
+                    var lastSelection = '';
+
+                    function getCookie(name) {
+                        var v = document.cookie.match('(^|;)\\s*' + name + '=([^;]+)');
+                        return v ? decodeURIComponent(v.pop()) : '';
+                    }
+
+                    function showTip(msg) {
+                        if (!msg) {
+                            tip.textContent = '';
+                            tip.style.display = 'none';
+                            return;
+                        }
+                        tip.textContent = msg;
+                        tip.style.display = 'block';
+                    }
+
+                    var articleBody = document.querySelector('.article');
+                    var BLOCK_SELECTOR = 'p, li, blockquote, td, th, h1, h2, h3, h4, h5, figcaption';
+
+                    function blockTextOf(node) {
+                        if (!node) return '';
+                        var el = node.nodeType === 1 ? node : node.parentElement;
+                        if (!el || !el.closest) return '';
+                        var block = el.closest(BLOCK_SELECTOR);
+                        if (!block || !articleBody || !articleBody.contains(block)) return '';
+                        return (block.innerText || '').replace(/\s+/g, ' ').trim();
+                    }
+
+                    function refreshSelection() {
+                        var sel = window.getSelection();
+                        if (!sel || !sel.rangeCount) return '';
+                        if (!articleBody || !articleBody.contains(sel.anchorNode)) return '';
+                        var text = String(sel).replace(/\s+/g, ' ').trim();
+                        if (!text) {
+                            // 公式由 MathJax 渲染成图形节点，选区取不到文字，退化为所在段落
+                            text = blockTextOf(sel.anchorNode);
+                        }
+                        if (!text) return '';
+                        lastSelection = text.slice(0, 2000);
+                        selBox.textContent = lastSelection;
+                        return lastSelection;
+                    }
+
+                    document.addEventListener('selectionchange', refreshSelection);
+
+                    document.getElementById('reader-toggle').addEventListener('click', function () {
+                        panel.style.display = (panel.style.display === 'none' || !panel.style.display) ? 'block' : 'none';
+                    });
+                    document.getElementById('reader-close').addEventListener('click', function () {
+                        panel.style.display = 'none';
+                    });
+
+                    function parseChunk(chunk) {
+                        chunk.split('\n\n').forEach(function (block) {
+                            var line = block.trim();
+                            if (line.indexOf('data: ') !== 0) return;
+                            try {
+                                var obj = JSON.parse(line.slice(6));
+                                if (obj.delta) output.textContent += obj.delta;
+                                if (obj.error) showTip(obj.error);
+                            } catch (e) { }
+                        });
+                    }
+
+                    function readStream(resp) {
+                        var reader = resp.body.getReader();
+                        var decoder = new TextDecoder('utf-8');
+                        var buf = '';
+                        function pump() {
+                            return reader.read().then(function (res) {
+                                if (res.done) {
+                                    parseChunk(buf + '\n\n');
+                                    return;
+                                }
+                                buf += decoder.decode(res.value, {stream: true});
+                                var idx = buf.lastIndexOf('\n\n');
+                                if (idx === -1) return pump();
+                                parseChunk(buf.slice(0, idx + 2));
+                                buf = buf.slice(idx + 2);
+                                return pump();
+                            });
+                        }
+                        return pump();
+                    }
+
+                    function send(action) {
+                        if (busy) return;
+                        if (action === 'ask') {
+                            refreshSelection();
+                            if (!lastSelection) {
+                                showTip('请先在正文里选中一段文字');
+                                return;
+                            }
+                        }
+                        busy = true;
+                        showTip('');
+                        output.textContent = '';
+                        output.style.display = 'block';
+                        var fd = new FormData();
+                        fd.append('csrfmiddlewaretoken', getCookie('csrftoken'));
+                        fd.append('article_id', articleId);
+                        fd.append('action', action);
+                        fd.append('selection', lastSelection);
+                        fd.append('question', questionBox.value);
+                        fetch(askUrl, {
+                            method: 'POST',
+                            headers: {'X-CSRFToken': getCookie('csrftoken')},
+                            body: fd
+                        }).then(function (resp) {
+                            if (!resp.ok) {
+                                return resp.json().then(function (d) {
+                                    showTip(d.error || '请求失败');
+                                }).catch(function () {
+                                    showTip('请求失败');
+                                });
+                            }
+                            return readStream(resp);
+                        }).catch(function () {
+                            showTip('网络异常，请重试');
+                        }).finally(function () {
+                            busy = false;
+                        });
+                    }
+
+                    document.getElementById('reader-ask').addEventListener('click', function () {
+                        send('ask');
+                    });
+                    document.getElementById('reader-summary').addEventListener('click', function () {
+                        send('summary');
+                    });
+                })();
+                </script>
+                {% endif %}
 
 {% endblock %}
 
